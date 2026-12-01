@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import {
+  buildHlsStreamUrl,
+  checkHlsStreamReady,
   requestPresignedUploadUrl,
   uploadFileToS3,
   type PresignedUploadResponse,
 } from './api/videoUpload'
+import { HlsPlayer } from './components/HlsPlayer'
 import './App.css'
 
 type UploadStatus = 'idle' | 'requesting' | 'uploading' | 'success' | 'error'
@@ -23,6 +26,9 @@ function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [uploadResult, setUploadResult] = useState<PresignedUploadResponse | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [hlsInputUrl, setHlsInputUrl] = useState('')
+  const [activeStreamUrl, setActiveStreamUrl] = useState<string | null>(null)
+  const [isPollingHls, setIsPollingHls] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const previewUrl = useMemo(
@@ -85,10 +91,46 @@ function App() {
 
       setUploadResult(presigned)
       setStatus('success')
+
+      const hlsUrl = buildHlsStreamUrl(presigned.videoId, presigned.uploadUrl)
+      if (hlsUrl) {
+        setHlsInputUrl(hlsUrl)
+        setIsPollingHls(true)
+      }
     } catch (err) {
       setStatus('error')
       setErrorMessage(err instanceof Error ? err.message : 'Unexpected upload error')
     }
+  }
+
+  useEffect(() => {
+    if (!isPollingHls || !hlsInputUrl) return
+
+    let cancelled = false
+    const poll = async () => {
+      const ready = await checkHlsStreamReady(hlsInputUrl)
+      if (!cancelled && ready) {
+        setActiveStreamUrl(hlsInputUrl)
+        setIsPollingHls(false)
+      }
+    }
+
+    void poll()
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 4000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [isPollingHls, hlsInputUrl])
+
+  const handleLoadStream = () => {
+    const trimmed = hlsInputUrl.trim()
+    if (!trimmed) return
+    setIsPollingHls(false)
+    setActiveStreamUrl(trimmed)
   }
 
   const handleReset = () => {
@@ -198,6 +240,39 @@ function App() {
             </button>
           )}
         </div>
+
+        <hr className="section-divider" />
+
+        <section className="hls-section">
+          <div className="hls-section-header">
+            <h2>HLS Adaptive Streaming</h2>
+            <p>
+              {isPollingHls
+                ? 'Waiting for Lambda ABR transcoding to finish (checking every 4s)...'
+                : 'Play an adaptive bitrate HLS master.m3u8 stream from S3.'}
+            </p>
+          </div>
+
+          <div className="hls-input-row">
+            <input
+              type="url"
+              className="hls-input"
+              placeholder="https://<bucket>.s3.<region>.amazonaws.com/hls/<videoId>/master.m3u8"
+              value={hlsInputUrl}
+              onChange={(e) => setHlsInputUrl(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={handleLoadStream}
+              disabled={!hlsInputUrl.trim()}
+            >
+              Play HLS
+            </button>
+          </div>
+
+          {activeStreamUrl && <HlsPlayer src={activeStreamUrl} />}
+        </section>
       </section>
     </main>
   )

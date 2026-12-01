@@ -7,6 +7,39 @@ export interface PresignedUploadResponse {
 
 const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
 const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '')
+const HLS_BASE_URL = (import.meta.env.VITE_HLS_BASE_URL || '').replace(/\/+$/, '')
+
+export function buildHlsStreamUrl(
+  videoId: string,
+  uploadUrl?: string,
+): string | null {
+  const cleanId = videoId.trim()
+  if (!cleanId) return null
+
+  if (HLS_BASE_URL) {
+    return `${HLS_BASE_URL}/hls/${cleanId}/master.m3u8`
+  }
+
+  if (uploadUrl) {
+    try {
+      const origin = new URL(uploadUrl).origin
+      return `${origin}/hls/${cleanId}/master.m3u8`
+    } catch {
+      return null
+    }
+  }
+
+  return null
+}
+
+export async function checkHlsStreamReady(streamUrl: string): Promise<boolean> {
+  try {
+    const response = await fetch(streamUrl, { method: 'HEAD' })
+    return response.ok
+  } catch {
+    return false
+  }
+}
 
 export async function requestPresignedUploadUrl(
   file: File,

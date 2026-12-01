@@ -73,3 +73,128 @@ variable "metadata_dynamodb_table_name" {
   description = "The name of the DynamoDB table for metadata."
   default     = "metadata-dynamodb-table"
 }
+
+variable "video_streaming_backend_lambda_name" {
+  type        = string
+  description = "The name of the Lambda function."
+  default     = "video-streaming-backend-lambda"
+}
+
+variable "backend_source_path" {
+  type        = string
+  description = "Path to the source code (directory containing Dockerfile)."
+  default     = "../Backend"
+}
+
+variable "frontend_source_path" {
+  type        = string
+  description = "Path to the source code (directory containing Dockerfile)."
+  default     = "../Frontend"
+}
+
+variable "backend_lambda_handler" {
+  type        = string
+  description = "The handler for the Lambda function."
+  default     = "index.handler"
+}
+
+variable "backend_lambda_runtime" {
+  type        = string
+  description = "The runtime for the Lambda function."
+  default     = "nodejs24.x"
+}
+
+variable "backend_lambda_architecture" {
+  type        = string
+  description = "The architecture for the Lambda function."
+  default     = "arm64"
+}
+
+variable "backend_lambda_memory_size" {
+  type        = number
+  description = "The memory size of the Lambda function."
+  default     = 128
+}
+
+variable "backend_lambda_timeout" {
+  type        = number
+  description = "The timeout for the Lambda function."
+  default     = 30
+}
+
+variable "api_name" {
+  type        = string
+  description = "The name of the API Gateway HTTP API."
+  default     = "video-streaming-api"
+}
+
+variable "stage_name" {
+  type        = string
+  description = "The name of the API Gateway stage to deploy."
+  default     = "$default"
+}
+
+variable "route_key" {
+  type        = string
+  description = "The route key for the API Gateway route (e.g. 'ANY /{proxy+}')."
+  default     = "ANY /{proxy+}"
+}
+
+variable "s3_bucket_for_frontend_storage" {
+  type    = string
+  default = "video-streaming-frontend-s3-bucket"
+}
+
+variable "video_processor_lambda_name" {
+  type        = string
+  description = "The name of the video processor Lambda function."
+  default     = "video-streaming-processor-lambda"
+}
+
+variable "video_processor_source_path" {
+  type        = string
+  description = "Path to the Python video processor source directory."
+  default     = "../Lambda/Video-Processing"
+}
+
+variable "video_processor_lambda_handler" {
+  type        = string
+  description = "The handler for the video processor Lambda function."
+  default     = "main.lambda_handler"
+}
+
+variable "video_processor_lambda_runtime" {
+  type        = string
+  description = "The Python runtime for the video processor Lambda function."
+  default     = "python3.14"
+}
+
+variable "video_processor_lambda_architecture" {
+  type        = string
+  description = "The architecture for the video processor Lambda function."
+  default     = "x86_64"
+}
+
+variable "video_processor_lambda_memory_size" {
+  type        = number
+  description = "The memory size in MB for the video processor Lambda function."
+  default     = 1024
+}
+
+variable "video_processor_lambda_timeout" {
+  type        = number
+  description = "The timeout in seconds for the video processor Lambda function."
+  default     = 300
+}
+
+variable "video_processor_lambda_ephemeral_storage" {
+  type        = number
+  description = "The ephemeral storage size in MB for the video processor Lambda function."
+  default     = 3072
+}
+
+variable "video_processor_lambda_layers" {
+  type        = list(string)
+  description = "Optional Lambda Layer ARNs for the video processor (e.g., an FFmpeg layer)."
+  default     = []
+}

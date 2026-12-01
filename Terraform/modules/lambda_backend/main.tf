@@ -165,28 +165,3 @@ resource "aws_lambda_function" "this" {
 
   tags = var.tags
 }
-
-# Lambda Function URL for HTTP endpoint
-resource "aws_lambda_function_url" "this" {
-  count              = var.enable_function_url ? 1 : 0
-  function_name      = aws_lambda_function.this.function_name
-  authorization_type = "NONE"
-
-  cors {
-    allow_credentials = false
-    allow_origins     = ["*"]
-    allow_methods     = ["*"]
-    allow_headers     = ["*"]
-    expose_headers    = ["*"]
-    max_age           = 3000
-  }
-}
-
-resource "aws_lambda_permission" "function_url" {
-  count                  = var.enable_function_url ? 1 : 0
-  statement_id           = "AllowFunctionURLPublicAccess"
-  action                 = "lambda:InvokeFunctionUrl"
-  function_name          = aws_lambda_function.this.function_name
-  principal              = "*"
-  function_url_auth_type = "NONE"
-}

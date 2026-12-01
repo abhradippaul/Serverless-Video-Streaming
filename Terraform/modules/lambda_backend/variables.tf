@@ -29,7 +29,7 @@ variable "architecture" {
 variable "memory_size" {
   type        = number
   description = "The memory size of the Lambda function in MB."
-  default     = 256
+  default     = 128
 }
 
 variable "timeout" {
@@ -70,10 +70,4 @@ variable "ephemeral_storage" {
   type        = number
   description = "The ephemeral storage size of the Lambda function in MB."
   default     = 512
-}
-
-variable "enable_function_url" {
-  type        = bool
-  description = "Whether to create a public Lambda Function URL for HTTP API access."
-  default     = true
 }
