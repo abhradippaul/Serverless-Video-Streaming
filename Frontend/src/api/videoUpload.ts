@@ -1,0 +1,74 @@
+export interface PresignedUploadResponse {
+  videoId: string
+  key: string
+  uploadUrl: string
+  expiresIn: number
+}
+
+const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '')
+
+export async function requestPresignedUploadUrl(
+  file: File,
+): Promise<PresignedUploadResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/videos/upload-url`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fileName: file.name,
+      contentType: file.type || 'video/mp4',
+    }),
+  })
+
+  const data = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : `Failed to get upload URL (HTTP ${response.status})`,
+    )
+  }
+
+  return data as PresignedUploadResponse
+}
+
+export function uploadFileToS3(
+  uploadUrl: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', uploadUrl, true)
+    xhr.setRequestHeader('Content-Type', file.type || 'video/mp4')
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        const percent = Math.round((event.loaded / event.total) * 100)
+        onProgress(percent)
+      }
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100)
+        resolve()
+      } else {
+        reject(new Error(`S3 upload failed with status ${xhr.status}`))
+      }
+    }
+
+    xhr.onerror = () => {
+      reject(
+        new Error(
+          'Network error while uploading to S3. Check bucket CORS configuration.',
+        ),
+      )
+    }
+
+    xhr.send(file)
+  })
+}
