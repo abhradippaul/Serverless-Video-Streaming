@@ -1,8 +1,34 @@
+export type VideoProcessingStatus =
+  | 'PENDING_UPLOAD'
+  | 'UPLOADED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'FAILED'
+
 export interface PresignedUploadResponse {
   videoId: string
   key: string
   uploadUrl: string
   expiresIn: number
+  status?: VideoProcessingStatus
+}
+
+export interface VideoRecord {
+  user_id: string
+  job_id: string
+  video_id: string
+  file_name: string
+  content_type: string
+  file_size: number | null
+  raw_key: string
+  bucket: string
+  hls_key: string | null
+  hls_url: string | null
+  status: VideoProcessingStatus
+  renditions: string[]
+  error_message: string | null
+  created_at: string
+  updated_at: string
 }
 
 const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
@@ -52,6 +78,7 @@ export async function requestPresignedUploadUrl(
     body: JSON.stringify({
       fileName: file.name,
       contentType: file.type || 'video/mp4',
+      fileSize: file.size,
     }),
   })
 
@@ -66,6 +93,79 @@ export async function requestPresignedUploadUrl(
   }
 
   return data as PresignedUploadResponse
+}
+
+export async function updateVideoStatus(
+  videoId: string,
+  status: VideoProcessingStatus,
+  errorMessage?: string,
+): Promise<VideoRecord> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/videos/${encodeURIComponent(videoId)}/status`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status, errorMessage }),
+    },
+  )
+
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : `Failed to update video status (HTTP ${response.status})`,
+    )
+  }
+
+  return data.video as VideoRecord
+}
+
+export async function fetchVideos(): Promise<VideoRecord[]> {
+  const response = await fetch(`${API_BASE_URL}/api/videos`)
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : `Failed to fetch videos (HTTP ${response.status})`,
+    )
+  }
+  return Array.isArray(data.videos) ? (data.videos as VideoRecord[]) : []
+}
+
+export async function fetchVideoById(videoId: string): Promise<VideoRecord> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/videos/${encodeURIComponent(videoId)}`,
+  )
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : `Failed to fetch video (HTTP ${response.status})`,
+    )
+  }
+  return data.video as VideoRecord
+}
+
+export async function deleteVideo(videoId: string): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/videos/${encodeURIComponent(videoId)}`,
+    {
+      method: 'DELETE',
+    },
+  )
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : `Failed to delete video (HTTP ${response.status})`,
+    )
+  }
 }
 
 export function uploadFileToS3(

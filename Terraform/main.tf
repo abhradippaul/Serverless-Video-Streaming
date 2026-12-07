@@ -73,27 +73,43 @@ module "s3_bucket_for_frontend_storage" {
 module "lambda_video_processor" {
   source = "./modules/lambda_video_processor"
 
-  function_name     = var.video_processor_lambda_name
-  source_path       = var.video_processor_source_path
-  handler           = var.video_processor_lambda_handler
-  runtime           = var.video_processor_lambda_runtime
-  architecture      = var.video_processor_lambda_architecture
-  memory_size       = var.video_processor_lambda_memory_size
-  timeout           = var.video_processor_lambda_timeout
-  ephemeral_storage = var.video_processor_lambda_ephemeral_storage
-  layers            = var.video_processor_lambda_layers
-  s3_bucket_arn     = module.s3_bucket_for_video_storage.s3_bucket_arn
-  s3_bucket_name    = module.s3_bucket_for_video_storage.s3_bucket_name
-  sqs_queue_arn     = module.sqs_video_processing_queue.sqs_queue_arn
+  function_name      = var.video_processor_lambda_name
+  source_path        = var.video_processor_source_path
+  handler            = var.video_processor_lambda_handler
+  runtime            = var.video_processor_lambda_runtime
+  architecture       = var.video_processor_lambda_architecture
+  memory_size        = var.video_processor_lambda_memory_size
+  timeout            = var.video_processor_lambda_timeout
+  ephemeral_storage  = var.video_processor_lambda_ephemeral_storage
+  layers             = var.video_processor_lambda_layers
+  s3_bucket_arn      = module.s3_bucket_for_video_storage.s3_bucket_arn
+  s3_bucket_name     = module.s3_bucket_for_video_storage.s3_bucket_name
+  sqs_queue_arn      = module.sqs_video_processing_queue.sqs_queue_arn
+  dynamodb_table_arn = module.dynamodb_metadata.table_arn
 
   environment_variables = {
-    S3_BUCKET_NAME   = module.s3_bucket_for_video_storage.s3_bucket_name
-    DEST_BUCKET_NAME = module.s3_bucket_for_video_storage.s3_bucket_name
-    SOURCE_PREFIX    = "raw/"
-    DEST_PREFIX      = "hls/"
-    FFMPEG_PRESET    = "veryfast"
-    HLS_SEGMENT_TIME = "6"
+    S3_BUCKET_NAME      = module.s3_bucket_for_video_storage.s3_bucket_name
+    DEST_BUCKET_NAME    = module.s3_bucket_for_video_storage.s3_bucket_name
+    DYNAMODB_TABLE_NAME = module.dynamodb_metadata.table_name
+    SOURCE_PREFIX       = "raw/"
+    DEST_PREFIX         = "hls/"
+    FFMPEG_PRESET       = "veryfast"
+    HLS_SEGMENT_TIME    = "2"
   }
 
   tags = var.tags
 }
+
+# module "cloudfront_media" {
+#   source = "./modules/cloudfront"
+
+#   oac_name                           = "${var.project_name}-oac"
+#   static_bucket_regional_domain_name = module.s3_bucket_for_frontend_storage.bucket_regional_domain_name
+#   static_bucket_origin_id            = module.s3_bucket_for_frontend_storage.bucket_origin_id
+#   media_bucket_regional_domain_name  = module.s3_bucket_for_video_storage.bucket_regional_domain_name
+#   media_bucket_origin_id             = module.s3_bucket_for_video_storage.bucket_origin_id
+#   comment                            = "CloudFront distribution for ${var.project_name}"
+#   price_class                        = var.price_class
+
+#   tags = var.tags
+# }

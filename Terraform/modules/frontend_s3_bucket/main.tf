@@ -50,8 +50,14 @@ resource "terraform_data" "frontend_package" {
         npm run build
       fi
 
+      echo "==> Compressing JS/CSS assets with gzip..."
+      find dist/assets -type f \( -name '*.js' -o -name '*.css' \) -exec sh -c 'gzip -9 -c "$1" > "$1.gz" && mv "$1.gz" "$1"' _ {} \;
+
       echo "==> Syncing build output (dist/) to S3 bucket ${aws_s3_bucket.this.bucket}..."
-      aws s3 sync dist/ "s3://${aws_s3_bucket.this.bucket}" --delete $PROFILE_FLAG $REGION_FLAG
+      aws s3 sync dist/ "s3://${aws_s3_bucket.this.bucket}" --delete --exclude "assets/*" --cache-control "no-cache" $PROFILE_FLAG $REGION_FLAG
+      aws s3 sync dist/assets/ "s3://${aws_s3_bucket.this.bucket}/assets/" --delete --exclude "*" --include "*.js" --content-type "application/javascript" --content-encoding "gzip" --cache-control "public, max-age=31536000, immutable" $PROFILE_FLAG $REGION_FLAG
+      aws s3 sync dist/assets/ "s3://${aws_s3_bucket.this.bucket}/assets/" --delete --exclude "*" --include "*.css" --content-type "text/css" --content-encoding "gzip" --cache-control "public, max-age=31536000, immutable" $PROFILE_FLAG $REGION_FLAG
+      aws s3 sync dist/assets/ "s3://${aws_s3_bucket.this.bucket}/assets/" --exclude "*.js" --exclude "*.css" --cache-control "public, max-age=31536000, immutable" $PROFILE_FLAG $REGION_FLAG
     EOT
   }
 }

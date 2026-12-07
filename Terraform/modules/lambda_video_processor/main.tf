@@ -77,6 +77,26 @@ resource "aws_iam_role_policy" "lambda_sqs" {
   policy = data.aws_iam_policy_document.lambda_sqs.json
 }
 
+data "aws_iam_policy_document" "lambda_dynamodb" {
+  statement {
+    effect = "Allow"
+
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem"
+    ]
+
+    resources = [var.dynamodb_table_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "lambda_dynamodb" {
+  name   = "${var.function_name}_dynamodb_policy"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.lambda_dynamodb.json
+}
+
 resource "aws_cloudwatch_log_group" "this" {
   name              = "/aws/lambda/${var.function_name}"
   retention_in_days = var.log_retention_days
@@ -175,7 +195,8 @@ resource "aws_lambda_function" "this" {
     aws_cloudwatch_log_group.this,
     aws_iam_role_policy_attachment.lambda_basic_execution,
     aws_iam_role_policy.lambda_s3,
-    aws_iam_role_policy.lambda_sqs
+    aws_iam_role_policy.lambda_sqs,
+    aws_iam_role_policy.lambda_dynamodb
   ]
 
   tags = var.tags

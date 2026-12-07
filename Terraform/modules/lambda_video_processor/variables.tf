@@ -88,3 +88,8 @@ variable "sqs_batch_size" {
   description = "Maximum number of SQS records per Lambda invocation."
   default     = 1
 }
+
+variable "dynamodb_table_arn" {
+  type        = string
+  description = "The ARN of the DynamoDB metadata table."
+}

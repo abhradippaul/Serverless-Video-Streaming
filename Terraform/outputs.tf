@@ -13,3 +13,11 @@ output "frontend_url" {
 output "video_processor_lambda_name" {
   value = module.lambda_video_processor.lambda_function_name
 }
+
+# output "cloudfront_distribution_id" {
+#   value = module.cloudfront_media.distribution_id
+# }
+
+# output "cloudfront_domain_name" {
+#   value = module.cloudfront_media.distribution_domain_name
+# }

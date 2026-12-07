@@ -3,6 +3,27 @@ resource "aws_apigatewayv2_api" "this" {
   name          = var.api_name
   protocol_type = "HTTP"
 
+  # cors_configuration {
+  #   allow_origins = [
+  #     "https://example.com"
+  #   ]
+
+  #   allow_methods = [
+  #     "GET",
+  #     "POST",
+  #     "PUT",
+  #     "DELETE",
+  #     "OPTIONS"
+  #   ]
+
+  #   allow_headers = [
+  #     "content-type",
+  #     "authorization"
+  #   ]
+
+  #   max_age = 300
+  # }
+
   tags = var.tags
 }
 

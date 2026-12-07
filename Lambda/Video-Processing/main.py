@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus
@@ -26,6 +27,8 @@ logger.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
 
 # Environment configuration
 DEST_BUCKET_NAME = os.getenv("DEST_BUCKET_NAME") or os.getenv("S3_BUCKET_NAME", "")
+DYNAMODB_TABLE_NAME = os.getenv("DYNAMODB_TABLE_NAME", "")
+DEFAULT_USER_ID = os.getenv("DEFAULT_USER_ID", "anonymous")
 SOURCE_PREFIX = os.getenv("SOURCE_PREFIX", "raw/").lstrip("/")
 DEST_PREFIX = os.getenv("DEST_PREFIX", "hls/").strip("/")
 def _resolve_binary(env_var: str, binary_name: str) -> str:
@@ -44,7 +47,7 @@ def _resolve_binary(env_var: str, binary_name: str) -> str:
 FFMPEG_BIN = _resolve_binary("FFMPEG_PATH", "ffmpeg")
 FFPROBE_BIN = _resolve_binary("FFPROBE_PATH", "ffprobe")
 FFMPEG_PRESET = os.getenv("FFMPEG_PRESET", "veryfast")
-HLS_SEGMENT_TIME = int(os.getenv("HLS_SEGMENT_TIME", "6"))
+HLS_SEGMENT_TIME = int(os.getenv("HLS_SEGMENT_TIME", "2"))
 UPLOAD_WORKERS = int(os.getenv("UPLOAD_WORKERS", "8"))
 
 UUID_PREFIX_RE = re.compile(
@@ -79,6 +82,7 @@ ABR_LADDER: tuple[Rendition, ...] = (
 )
 
 _s3_client: Any = None
+_dynamodb_table: Any = None
 
 
 def get_s3_client() -> Any:
@@ -87,6 +91,77 @@ def get_s3_client() -> Any:
     if _s3_client is None:
         _s3_client = boto3.client("s3")
     return _s3_client
+
+
+def get_dynamodb_table() -> Any:
+    """Return a lazily initialized boto3 DynamoDB Table resource, or None if unconfigured."""
+    global _dynamodb_table
+    if not DYNAMODB_TABLE_NAME:
+        return None
+    if _dynamodb_table is None:
+        _dynamodb_table = boto3.resource("dynamodb").Table(DYNAMODB_TABLE_NAME)
+    return _dynamodb_table
+
+
+def update_video_status(
+    video_id: str,
+    status: str,
+    *,
+    hls_key: str | None = None,
+    hls_url: str | None = None,
+    renditions: list[str] | None = None,
+    error_message: str | None = None,
+    raw_key: str | None = None,
+    bucket: str | None = None,
+) -> None:
+    """Update video processing status and metadata in DynamoDB if configured."""
+    table = get_dynamodb_table()
+    if table is None:
+        return
+
+    now = datetime.now(timezone.utc).isoformat()
+    expr_names = {"#status": "status"}
+    expr_values: dict[str, Any] = {
+        ":status": status,
+        ":updated_at": now,
+        ":video_id": video_id,
+        ":created_at": now,
+        ":error_message": error_message,
+    }
+    set_clauses = [
+        "#status = :status",
+        "updated_at = :updated_at",
+        "error_message = :error_message",
+        "video_id = if_not_exists(video_id, :video_id)",
+        "created_at = if_not_exists(created_at, :created_at)",
+    ]
+
+    if hls_key is not None:
+        set_clauses.append("hls_key = :hls_key")
+        expr_values[":hls_key"] = hls_key
+    if hls_url is not None:
+        set_clauses.append("hls_url = :hls_url")
+        expr_values[":hls_url"] = hls_url
+    if renditions is not None:
+        set_clauses.append("renditions = :renditions")
+        expr_values[":renditions"] = renditions
+    if raw_key is not None:
+        set_clauses.append("raw_key = if_not_exists(raw_key, :raw_key)")
+        expr_values[":raw_key"] = raw_key
+    if bucket is not None:
+        set_clauses.append("#bucket = if_not_exists(#bucket, :bucket)")
+        expr_names["#bucket"] = "bucket"
+        expr_values[":bucket"] = bucket
+
+    try:
+        table.update_item(
+            Key={"user_id": DEFAULT_USER_ID, "job_id": video_id},
+            UpdateExpression="SET " + ", ".join(set_clauses),
+            ExpressionAttributeNames=expr_names,
+            ExpressionAttributeValues=expr_values,
+        )
+    except ClientError:
+        logger.exception("Failed to update DynamoDB status=%s for video_id=%s", status, video_id)
 
 
 def extract_video_id(s3_key: str) -> str:
@@ -322,38 +397,67 @@ def process_s3_object(source_bucket: str, source_key: str) -> dict[str, Any]:
     dest_key_prefix = f"{DEST_PREFIX}/{video_id}" if DEST_PREFIX else video_id
     s3_client = get_s3_client()
 
-    with tempfile.TemporaryDirectory(prefix="hls-worker-") as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        input_path = tmp_path / (Path(source_key).name or "input.mp4")
-        output_dir = tmp_path / "hls"
-        output_dir.mkdir(parents=True, exist_ok=True)
+    update_video_status(
+        video_id,
+        "PROCESSING",
+        raw_key=source_key,
+        bucket=dest_bucket,
+    )
 
-        logger.info("Downloading s3://%s/%s", source_bucket, source_key)
-        try:
+    try:
+        with tempfile.TemporaryDirectory(prefix="hls-worker-") as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            input_path = tmp_path / (Path(source_key).name or "input.mp4")
+            output_dir = tmp_path / "hls"
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+            logger.info("Downloading s3://%s/%s", source_bucket, source_key)
             s3_client.download_file(source_bucket, source_key, str(input_path))
-        except ClientError as exc:
-            logger.exception("Failed to download s3://%s/%s", source_bucket, source_key)
-            raise exc
 
-        renditions = transcode_to_hls(input_path, output_dir)
-        uploaded_count = upload_hls_directory(
-            s3_client, output_dir, dest_bucket, dest_key_prefix
+            renditions = transcode_to_hls(input_path, output_dir)
+            uploaded_count = upload_hls_directory(
+                s3_client, output_dir, dest_bucket, dest_key_prefix
+            )
+    except Exception as exc:
+        update_video_status(
+            video_id,
+            "FAILED",
+            error_message=str(exc)[:500],
+            raw_key=source_key,
+            bucket=dest_bucket,
         )
+        raise
 
     master_key = f"{dest_key_prefix}/master.m3u8"
+    region = s3_client.meta.region_name or os.getenv("AWS_REGION", "ap-south-1")
+    hls_url = f"https://{dest_bucket}.s3.{region}.amazonaws.com/{master_key}"
+    rendition_names = [r.name for r in renditions]
+
+    update_video_status(
+        video_id,
+        "COMPLETED",
+        hls_key=master_key,
+        hls_url=hls_url,
+        renditions=rendition_names,
+        error_message=None,
+        raw_key=source_key,
+        bucket=dest_bucket,
+    )
+
     logger.info(
         "Completed HLS transcode: s3://%s/%s (%d files, renditions=%s)",
         dest_bucket,
         master_key,
         uploaded_count,
-        [r.name for r in renditions],
+        rendition_names,
     )
     return {
         "status": "completed",
         "video_id": video_id,
         "dest_bucket": dest_bucket,
         "master_playlist_key": master_key,
-        "renditions": [r.name for r in renditions],
+        "hls_url": hls_url,
+        "renditions": rendition_names,
         "uploaded_files": uploaded_count,
     }
 

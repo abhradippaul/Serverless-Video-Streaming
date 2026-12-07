@@ -78,7 +78,10 @@ data "aws_iam_policy_document" "lambda_dynamodb" {
 
     actions = [
       "dynamodb:Query",
-      "dynamodb:GetItem"
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem"
     ]
 
     resources = [var.dynamodb_table_arn]

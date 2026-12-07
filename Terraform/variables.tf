@@ -198,3 +198,9 @@ variable "video_processor_lambda_layers" {
   description = "Optional Lambda Layer ARNs for the video processor (e.g., an FFmpeg layer)."
   default     = []
 }
+
+variable "price_class" {
+  type        = string
+  description = "The price class for the CloudFront distribution (PriceClass_All, PriceClass_200, or PriceClass_100)."
+  default     = "PriceClass_100"
+}
